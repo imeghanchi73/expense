@@ -75,6 +75,12 @@ input,select{width:100%;padding:11px;border-radius:10px;border:1px solid var(--l
   <div class="seg" id="filter"></div>
   <div id="list"></div>
 </div>
+<div class="card">
+  <b>Backup / Restore</b>
+  <div class="two"><button class="add" id="bkbtn">Backup</button><button class="add" id="rsbtn">Restore</button></div>
+  <textarea id="bkbox" rows="4" placeholder="Restore ke liye backup text yahan paste karo" style="width:100%;margin-top:10px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:12px monospace"></textarea>
+  <small id="bkmsg" style="display:block;margin-top:6px;color:var(--muted)"></small>
+</div>
 </main>
 
 <script>
@@ -152,6 +158,25 @@ $('addbtn').onclick=function(){
   save();$('amt').value='';$('note').value='';$('due').value='';stopEdit();
   ym=d.slice(0,7);render();
 };
+var rsPend=false;
+$('bkbox').oninput=function(){rsPend=false;};
+$('bkbtn').onclick=function(){
+  var s=JSON.stringify(S);$('bkbox').value=s;
+  if(navigator.share){navigator.share({title:'Expense Backup',text:s}).catch(function(){});$('bkmsg').textContent='Backup tayyar hai. Share menu se WhatsApp chuno, ya text copy karke save karo.';}
+  else if(navigator.clipboard){navigator.clipboard.writeText(s).then(function(){$('bkmsg').textContent='Backup copy ho gaya. Ab use kahin paste karke save karo.';},function(){$('bkbox').select();$('bkmsg').textContent='Text ko copy karke save karo.';});}
+  else{$('bkbox').select();$('bkmsg').textContent='Text ko copy karke save karo.';}
+};
+$('rsbtn').onclick=function(){
+  var t=$('bkbox').value.trim();
+  if(!t){$('bkmsg').textContent='Pehle backup text yahan paste karo.';return}
+  var p;try{p=JSON.parse(t);}catch(e){p=null}
+  if(!p||!Array.isArray(p.items)){$('bkmsg').textContent='Ye sahi backup nahi hai.';return}
+  if(!rsPend){rsPend=true;$('bkmsg').textContent='Ye abhi ka data badal dega. Pakka karne ke liye dobara Restore dabao.';return}
+  p.items.forEach(function(i){if(!Array.isArray(i.pays))i.pays=[];delete i.done;});
+  S=p;S.cur=S.cur||'$';save();rsPend=false;$('bkbox').value='';render();
+  $('bkmsg').textContent='Restore ho gaya.';
+};
+
 render();
 </script>
 </body>
