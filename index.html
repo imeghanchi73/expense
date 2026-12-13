@@ -56,6 +56,13 @@ input,select{width:100%;padding:11px;border-radius:10px;border:1px solid var(--l
 <main>
 <div class="top"><h1>Expense Tracker</h1><select id="cur" aria-label="Currency"><option>$</option><option>€</option><option>£</option><option>₹</option><option>Rs</option></select></div>
 
+<div class="card" id="acct">
+  <b id="acname">Sync (Google)</b>
+  <small id="acmsg" style="display:block;margin-top:4px;color:var(--muted)">Login karo taaki data har device par sync ho.</small>
+  <button class="add" id="gin">Google se Login</button>
+  <button class="add" id="gout" style="display:none;background:var(--line);color:var(--text)">Logout</button>
+</div>
+
 <div class="card">
   <div class="nav"><button id="prev" aria-label="Previous month">‹</button><b id="mlabel"></b><button id="next" aria-label="Next month">›</button></div>
   <div class="total"><small>Baaki (Pending) this month</small><span id="total">0</span><small id="doneline"></small></div>
@@ -178,6 +185,137 @@ $('rsbtn').onclick=function(){
 };
 
 render();
+</script>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {getFirestore,doc,setDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBFCKKMuHoKMUVVcEWq8vywHoWYhJqkzG4",
+  authDomain: "expence-88fdc.firebaseapp.com",
+  projectId: "expence-88fdc",
+  storageBucket: "expence-88fdc.firebasestorage.app",
+  messagingSenderId: "11386884757",
+  appId: "1:11386884757:web:1ea452d42450e2fe02819c",
+  measurementId: "G-N8FSKLMDQE"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const q = function(id){return document.getElementById(id)};
+function msg(t){q('acmsg').textContent=t}
+
+var ref=null, unsub=null, uid=null, ready=false;
+
+// Wrap the app's save(): stamp time, store locally, then push to cloud
+const origSave = window.save;
+function push(){
+  if(!ref||!ready)return;
+  setDoc(ref,{json:JSON.stringify(window.S),u:window.S._u||0})
+    .then(function(){msg('✓ Synced')})
+    .catch(function(e){msg('Sync error: '+(e.code||e.message))});
+}
+window.save = function(){
+  window.S._u = Date.now();
+  origSave();
+  push();
+};
+
+function apply(data){
+  data.cur = data.cur || '$';
+  window.S = data;
+  origSave();
+  window.render();
+}
+
+function mergeItems(local, cloud){
+  var ids = {};
+  cloud.items.forEach(function(i){ids[i.id]=1});
+  var extra = local.items.filter(function(i){return !ids[i.id]});
+  cloud.items = cloud.items.concat(extra);
+  return cloud;
+}
+
+function start(user){
+  uid = user.uid;
+  ready = false;
+  ref = doc(db,'users',uid,'data','state');
+  q('acname').textContent = user.displayName || user.email || 'Logged in';
+  msg('Syncing…');
+  q('gin').style.display='none';
+  q('gout').style.display='block';
+  unsub = onSnapshot(ref, function(snap){
+    if(snap.metadata.hasPendingWrites) return;
+    var mergedKey = 'expense-merged-'+uid;
+    var localHasData = window.S && window.S.items && window.S.items.length;
+    if(!snap.exists()){
+      // First time ever: upload what is on this device
+      ready = true;
+      localStorage.setItem(mergedKey,'1');
+      window.S._u = window.S._u || Date.now();
+      push();
+      return;
+    }
+    var cloud;
+    try{cloud = JSON.parse(snap.data().json);}catch(e){return}
+    if(!cloud || !Array.isArray(cloud.items)) return;
+    if(!ready){
+      ready = true;
+      if(!localStorage.getItem(mergedKey)){
+        // New device for this account: combine local + cloud items
+        localStorage.setItem(mergedKey,'1');
+        if(localHasData){
+          var merged = mergeItems(window.S, cloud);
+          merged._u = Date.now();
+          apply(merged);
+          push();
+          return;
+        }
+      } else if((window.S._u||0) > (cloud._u||0)){
+        // Offline edits on this device are newer: keep them
+        push();
+        return;
+      }
+    }
+    if((cloud._u||0) > (window.S._u||0) || !(window.S._u)){
+      apply(cloud);
+      msg('✓ Synced');
+    } else {
+      msg('✓ Synced');
+    }
+  }, function(e){
+    msg('Sync error: '+(e.code||e.message));
+  });
+}
+
+function stop(){
+  if(unsub){unsub();unsub=null}
+  ref=null; uid=null; ready=false;
+  q('acname').textContent='Sync (Google)';
+  msg('Login karo taaki data har device par sync ho.');
+  q('gin').style.display='block';
+  q('gout').style.display='none';
+}
+
+q('gin').onclick = function(){
+  msg('Login ho raha hai…');
+  signInWithPopup(auth,new GoogleAuthProvider()).catch(function(e){
+    var m = e.code==='auth/popup-blocked' ? 'Popup block ho gaya. Browser mein popups allow karo.'
+          : e.code==='auth/popup-closed-by-user' ? 'Login cancel ho gaya.'
+          : e.code==='auth/unauthorized-domain' ? 'Domain authorized nahi hai (Firebase → Authentication → Settings).'
+          : e.code==='auth/operation-not-allowed' ? 'Firebase mein Google sign-in enable nahi hai.'
+          : 'Login error: '+(e.code||e.message);
+    msg(m);
+  });
+};
+q('gout').onclick = function(){signOut(auth)};
+
+onAuthStateChanged(auth,function(user){
+  if(user) start(user); else stop();
+});
 </script>
 </body>
 </html>
